@@ -884,6 +884,8 @@ ul.items { margin: 6px 0 8px; padding-left: 18px; font-size: 14.5px; line-height
 @keyframes spin { to { transform: rotate(360deg) } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important } }
 .phys { transition: opacity .3s ease }
+/* markers now move by left/top, so give them the same glide as Leaflet's own zoom animation (double tap) */
+.leaflet-zoom-anim .leaflet-marker-icon { transition: left .25s cubic-bezier(0,0,.25,1), top .25s cubic-bezier(0,0,.25,1) }
 /* On satellite photos, names switch to white with a dark outline (like Google Maps), so they read on dark forest and sea */
 .sat .sp b, .sat .hub b, .sat:not(.zh) .ar b { color: #fff;
   text-shadow: -1px -1px 0 rgba(0,0,0,.55), 1px -1px 0 rgba(0,0,0,.55), -1px 1px 0 rgba(0,0,0,.55), 1px 1px 0 rgba(0,0,0,.55), 0 0 4px rgba(0,0,0,.85) }
@@ -921,7 +923,18 @@ const PLANE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8
 const wide = () => window.innerWidth >= 760;
 
 // ---------- map ----------
+// Speed: Leaflet positions every dot and name with a 3D transform, which makes each one its own GPU layer
+// (about 500 of them). Phones struggle compositing that many, worst when zoomed out and they're all on screen.
+// Plain left/top positions instead cut it to a few dozen layers, for a little more main thread work (measured).
+L.Marker.prototype._setPos = function (pos) {
+  if (this._icon) { this._icon.style.left = pos.x + "px"; this._icon.style.top = pos.y + "px"; this._icon._leaflet_pos = pos; }
+  this._zIndex = pos.y + this.options.zIndexOffset; this._resetZIndex();
+};
+// Flicks: Leaflet works out the flick speed from the last 50ms of finger movement. On a busy phone there's often only
+// one reading in that window, so the flick is lost. Look back 120ms instead.
+L.Map.Drag.prototype._prunePositions = function (t) { while (this._positions.length > 1 && t - this._times[0] > 120) { this._positions.shift(); this._times.shift(); } };
 const map = L.map("map", { zoomControl: false, attributionControl: false, zoomSnap: 0.25, minZoom: 2.5, maxZoom: 16,
+  inertiaDeceleration: 1200, // well under Leaflet's 3000, so a flick glides about 2.5 times as far, like Google Maps
   zoomAnimationThreshold: 8, scrollWheelZoom: false });
 L.control.attribution({ position: "topleft", prefix: false }).addTo(map);
 map.fitBounds(VIEWS.all);
@@ -934,13 +947,18 @@ const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
 // 3. sharp satellite photos, from zoom 7 (6.5 rounded up).
 // Before, the relief map was what showed through while satellite tiles loaded, so dragging around near zoom 7 looked like it kept flipping between the two.
 const BASES = [
-  L.tileLayer(ESRI + "World_Imagery/MapServer/tile/{z}/{y}/{x}", { minZoom: 5, maxZoom: 16, maxNativeZoom: 6, keepBuffer: 6 }).addTo(map),
-  L.tileLayer(ESRI + "World_Physical_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16, maxNativeZoom: 7, keepBuffer: 4, className: "phys", attribution: "&copy; Esri, US NPS" }).addTo(map),
-  L.tileLayer(ESRI + "World_Imagery/MapServer/tile/{z}/{y}/{x}", { minZoom: 7, maxZoom: 16, keepBuffer: 4, attribution: "Maxar, Earthstar Geographics" }).addTo(map)];
+  L.tileLayer(ESRI + "World_Imagery/MapServer/tile/{z}/{y}/{x}", { minZoom: 4.5, maxZoom: 16, maxNativeZoom: 6, keepBuffer: 6, updateWhenIdle: false }).addTo(map),
+  L.tileLayer(ESRI + "World_Physical_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16, maxNativeZoom: 7, keepBuffer: 4, updateWhenIdle: false, className: "phys", attribution: "&copy; Esri, US NPS" }).addTo(map),
+  L.tileLayer(ESRI + "World_Imagery/MapServer/tile/{z}/{y}/{x}", { minZoom: 6.5, maxZoom: 16, minNativeZoom: 7, keepBuffer: 4, updateWhenIdle: false, attribution: "Maxar, Earthstar Geographics" }).addTo(map)];
+// minZoom is 6.5, not 7, on purpose. Leaflet decides whether to draw tiles from the rounded zoom (6.5 rounds to 7)
+// but whether to keep them from the exact zoom. With 7, between zoom 6.5 and 7 it drew satellite tiles and then
+// threw them away again, leaving the blurry layer showing. 6.5 makes both agree.
 const SAT_Z = 6.5; // sharp satellite appears here (its tiles start at zoom 7, and Leaflet rounds the zoom)
 let physOn = null;
 const physSwap = () => { const on = map.getZoom() < SAT_Z; if (on !== physOn) { physOn = on; BASES[1].setOpacity(on ? 1 : 0); map.getContainer().classList.toggle("sat", !on); } };
 map.on("zoom", physSwap); physSwap();
+// belt and braces: once a zoom ends, any background layer that doesn't apply at this zoom drops all its tiles
+map.on("zoomend", () => { const z = Math.round(map.getZoom()); BASES.forEach(l => { if (z < (l.options.minZoom ?? 0) && l._removeAllTiles) l._removeAllTiles(); }); });
 const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
 // Loading screen goes once the first map pictures are in (or after 3 seconds if the connection is slow).
 // After that, a thin line under the search bar shows while more map pictures are downloading.
@@ -1090,7 +1108,9 @@ map.touchZoom.disable();
     const moved = st.moved; st = null;
     if (raf) { cancelAnimationFrame(raf); apply(); }
     want = null;
-    if (moved) map._moveEnd(true);
+    // one normal (not mid-pinch) move at the end lets the map tidy up tiles. Without it, satellite tiles from
+    // before the pinch could stay stuck on top after zooming out past where satellite stops.
+    if (moved) { map._move(map.getCenter(), map.getZoom()); map._moveEnd(true); }
   };
   el.addEventListener("touchend", end); el.addEventListener("touchcancel", end);
 })();
