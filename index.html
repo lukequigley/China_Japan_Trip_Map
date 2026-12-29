@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" id="vp" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
-// On phones, draw everything at about 60% size, like viewing the desktop site, so more map fits and text and panels are smaller.
+// On phones, draw everything at about 86% size, like viewing the desktop site, so more map fits and text and panels are smaller.
 (function () {
   var test = /[?&]phone/.test(location.search);
   if (!test && !(matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600)) return;
   document.documentElement.classList.add("phone");
-  if (!test) document.getElementById("vp").content = "width=device-width, initial-scale=0.6, minimum-scale=0.6, maximum-scale=0.6, user-scalable=no, viewport-fit=cover";
+  if (!test) document.getElementById("vp").content = "width=device-width, initial-scale=0.855, minimum-scale=0.855, maximum-scale=0.855, user-scalable=no, viewport-fit=cover";
 })();
 </script>
 <meta name="theme-color" content="#fbfaf6">
@@ -785,7 +785,7 @@ a { color: inherit }
 .bd { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; background: #fff; border: 1px solid #333; color: #111; font-size: 10.5px; font-weight: 700; padding: 0 4px; border-radius: 2px; line-height: 15px }
 
 /* sheet */
-#sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1001; background: #fbfaf6; border-top: 1px solid #b9b3a5; border-radius: 24px 24px 0 0; overflow: hidden; box-shadow: 0 -2px 14px rgba(0,0,0,.2); max-height: 50vh; display: flex; flex-direction: column; transition: max-height .25s ease; padding-bottom: env(safe-area-inset-bottom) }
+#sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1001; background: #fbfaf6; border-radius: 24px 24px 0 0; overflow: hidden; box-shadow: 0 -1px 4px rgba(0,0,0,.1), 0 -6px 24px rgba(0,0,0,.22); max-height: 50vh; display: flex; flex-direction: column; transition: max-height .25s ease; padding-bottom: env(safe-area-inset-bottom) }
 #sheet.full { max-height: 90vh }
 /* the panel slides up from the bottom (from the right on wide screens) */
 #sheet { transition: max-height .25s ease, transform .32s cubic-bezier(.2,.8,.2,1), visibility 0s }
@@ -807,7 +807,7 @@ a { color: inherit }
 #sc { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-x pan-y; padding: 2px 16px 22px }
 html, body { overscroll-behavior: none }
 @media (min-width: 760px) {
-  #sheet { left: auto; right: 12px; bottom: 12px; width: 390px; border: 1px solid #b9b3a5; border-radius: 18px; max-height: calc(100vh - 80px) !important }
+  #sheet { left: auto; right: 12px; bottom: 12px; width: 390px; border: 0; border-radius: 18px; box-shadow: 0 1px 4px rgba(0,0,0,.18), 0 8px 28px rgba(0,0,0,.28); max-height: calc(100vh - 80px) !important }
   .grab { visibility: hidden }
   #sheet.off { transform: translateX(calc(100% + 24px)) }
 }
@@ -884,6 +884,10 @@ ul.items { margin: 6px 0 8px; padding-left: 18px; font-size: 14.5px; line-height
 @keyframes spin { to { transform: rotate(360deg) } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important } }
 .phys { transition: opacity .3s ease }
+/* On satellite photos, names switch to white with a dark outline (like Google Maps), so they read on dark forest and sea */
+.sat .sp b, .sat .hub b, .sat:not(.zh) .ar b { color: #fff;
+  text-shadow: -1px -1px 0 rgba(0,0,0,.55), 1px -1px 0 rgba(0,0,0,.55), -1px 1px 0 rgba(0,0,0,.55), 1px 1px 0 rgba(0,0,0,.55), 0 0 4px rgba(0,0,0,.85) }
+.sat:not(.zh) .ar.gwd b { color: #ff8cc4 } .sat:not(.zh) .ar.gw:not(.gwd) b { color: #ffd25e }
 </style>
 </head>
 <body>
@@ -935,7 +939,7 @@ const BASES = [
   L.tileLayer(ESRI + "World_Imagery/MapServer/tile/{z}/{y}/{x}", { minZoom: 7, maxZoom: 16, keepBuffer: 4, attribution: "Maxar, Earthstar Geographics" }).addTo(map)];
 const SAT_Z = 6.5; // sharp satellite appears here (its tiles start at zoom 7, and Leaflet rounds the zoom)
 let physOn = null;
-const physSwap = () => { const on = map.getZoom() < SAT_Z; if (on !== physOn) { physOn = on; BASES[1].setOpacity(on ? 1 : 0); } };
+const physSwap = () => { const on = map.getZoom() < SAT_Z; if (on !== physOn) { physOn = on; BASES[1].setOpacity(on ? 1 : 0); map.getContainer().classList.toggle("sat", !on); } };
 map.on("zoom", physSwap); physSwap();
 const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
 // Loading screen goes once the first map pictures are in (or after 3 seconds if the connection is slow).
@@ -1247,7 +1251,7 @@ function render(h, animate = true) {
   markSpot(null); markRoute(null);
   const wasOpen = !sheet.classList.contains("off");
   document.getElementById("back").hidden = !k || depth === 0;
-  sheet.classList.remove("full"); sheet.classList.toggle("nav", !!k && depth > 0); sheet.classList.toggle("off", !k);
+  if (!wasOpen || !k) sheet.classList.remove("full"); sheet.classList.toggle("nav", !!k && depth > 0); sheet.classList.toggle("off", !k);
   if (k === "a" && A[v]) {
     const a = A[v]; html = vArea(a);
     after = () => animate ? reveal([a.ll]) : fit([a.ll, ...a.spots.filter(s => s.ll && s.tier < 3).map(s => s.ll), ...D.hubs.filter(x => x.area === v && x.id === "imabari").map(x => x.ll)], 13, false);
@@ -1287,14 +1291,54 @@ function jump(j, animate = true) {
 }
 
 (() => {
-  const hd = document.getElementById("hd"); let y0 = null;
-  hd.addEventListener("touchstart", e => { y0 = e.touches[0].clientY; }, { passive: true });
-  hd.addEventListener("touchend", e => {
-    if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null;
-    if (dy < -30) sheet.classList.add("full");
-    else if (dy > 30) { if (sheet.classList.contains("full")) sheet.classList.remove("full"); else if (location.hash) go(""); }
-  });
+  const hd = document.getElementById("hd");
   hd.addEventListener("click", e => { if (e.target === hd || e.target.classList.contains("grab")) sheet.classList.toggle("full"); });
+  // Panel gestures on phones, like Google Maps. The panel follows your finger:
+  // - scroll up on a half open panel: it opens fully, then carries on as a normal scroll
+  // - pull down when the content is at the top: a full panel shrinks back to half, a half panel closes
+  // - a quick flick counts even if it's short
+  const ph = () => document.documentElement.classList.contains("phone");
+  const FULL = () => innerHeight * (ph() ? .85 : .9);
+  let g = null;
+  sheet.addEventListener("touchstart", e => {
+    if (wide() || e.touches.length !== 1 || sheet.classList.contains("off")) { g = null; return; }
+    const t = e.touches[0];
+    g = { x0: t.clientX, y0: t.clientY, y: t.clientY, t: performance.now(), vy: 0, h0: sheet.offsetHeight, full: sheet.classList.contains("full"), st: sc.scrollTop, mode: null,
+          gal: !!e.target.closest(".gal") };
+  }, { passive: true });
+  sheet.addEventListener("touchmove", e => {
+    if (!g || e.touches.length !== 1) return;
+    const t = e.touches[0], now = performance.now(), dx = t.clientX - g.x0, dy = t.clientY - g.y0;
+    g.vy = (t.clientY - g.y) / Math.max(1, now - g.t); g.y = t.clientY; g.t = now;
+    if (!g.mode) {
+      // decide on the first move, before the browser starts scrolling by itself
+      if (Math.abs(dx) > Math.abs(dy) && g.gal) { g.mode = "scroll"; return; }
+      const top = sc.scrollTop <= 0, canGrow = !g.full && sc.scrollHeight > sc.clientHeight + 2;
+      g.mode = dy < 0 && canGrow ? "grow" : dy > 0 && top ? (g.full ? "shrink" : "close") : "scroll";
+      if (g.mode === "scroll") return;
+      sheet.style.transition = "none";
+    }
+    if (g.mode === "scroll") return;
+    e.preventDefault();
+    if (g.mode === "close") { sheet.style.transform = `translateY(${Math.max(0, dy)}px)`; return; }
+    let h = g.h0 - dy; const F = FULL();
+    if (h > F) { sc.scrollTop = g.st + (h - F); h = F; }
+    sheet.style.maxHeight = Math.max(80, h) + "px";
+  }, { passive: false });
+  const end = () => {
+    if (!g || !g.mode || g.mode === "scroll") { g = null; return; }
+    const dy = g.y - g.y0, v = g.vy, m = g.mode, h0 = g.h0; g = null;
+    sheet.style.transition = "";
+    if (m === "grow") { if (-dy > 40 || v < -0.3) sheet.classList.add("full"); }
+    else if (m === "shrink") {
+      if (h0 - dy < innerHeight * .25 || (v > 1 && dy > 150)) { sheet.style.maxHeight = ""; sheet.classList.remove("full"); go(""); }
+      else if (dy > 50 || v > 0.3) sheet.classList.remove("full");
+    } else if (m === "close" && (dy > 70 || v > 0.4)) { sheet.style.transform = ""; go(""); return; }
+    sheet.style.maxHeight = ""; sheet.style.transform = "";
+  };
+  sheet.addEventListener("touchend", end); sheet.addEventListener("touchcancel", end);
+  // dragging the map while the panel covers most of the screen drops it back to half
+  map.on("dragstart", () => { if (!wide() && sheet.classList.contains("full")) sheet.classList.remove("full"); });
 })();
 
 const key = document.getElementById("key");
